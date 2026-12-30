@@ -1,188 +1,222 @@
+"""Train the diabetic retinopathy classifier on APTOS 2019.
+
+    python train.py              full training
+    python train.py --smoke      one quick pass on a few images, saves nothing
+"""
+import argparse
+import hashlib
+import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import tensorflow as tf
 import tf_keras as keras
-from tf_keras import layers, Model
-from tf_keras.applications import DenseNet121
-from tf_keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau, Callback
+from sklearn.metrics import (accuracy_score, classification_report,
+                             cohen_kappa_score, confusion_matrix)
 from sklearn.model_selection import train_test_split
-from PIL import Image
-from tqdm import tqdm
+from tf_keras import layers
 
-IMG_SIZE     = 224
-BATCH_SIZE   = 16
-EPOCHS       = 50
-NUM_CLASSES  = 5
-TRAIN_DIR    = "dataset/train"
-CSV_PATH     = "dataset/train.csv"
-MODEL_SAVE_PATH = "model/retina_model.h5"
+from retina import (IMG_SIZE, METRICS_PATH, MODEL_PATH, NUM_CLASSES,
+                    load_image, to_model_input)
 
-
-class TrainingProgress(Callback):
-    def __init__(self, total_epochs):
-        super().__init__()
-        self.total_epochs = total_epochs
-        self.best_val_acc = 0.0
-
-    def on_epoch_end(self, epoch, logs=None):
-        current  = epoch + 1
-        pct      = int((current / self.total_epochs) * 100)
-        bar      = "█" * int(pct / 5) + "░" * (20 - int(pct / 5))
-        acc      = logs.get("accuracy", 0) * 100
-        val_acc  = logs.get("val_accuracy", 0) * 100
-        loss     = logs.get("loss", 0)
-        val_loss = logs.get("val_loss", 0)
-
-        if val_acc > self.best_val_acc:
-            self.best_val_acc = val_acc
-            tag = "  ★ NEW BEST"
-        else:
-            tag = ""
-
-        print(f"\n{'='*60}")
-        print(f"  EPOCH {current:02d}/{self.total_epochs}  [{bar}] {pct}%{tag}")
-        print(f"{'='*60}")
-        print(f"  Train  →  Loss: {loss:.4f}  |  Accuracy: {acc:.2f}%")
-        print(f"  Val    →  Loss: {val_loss:.4f}  |  Accuracy: {val_acc:.2f}%")
-        print(f"  Best Val Accuracy so far: {self.best_val_acc:.2f}%")
-        print(f"{'='*60}\n")
+TRAIN_DIR = "dataset/train"
+CSV_PATH = "dataset/train.csv"
+CACHE_PATH = f"dataset/cache_{IMG_SIZE}.npz"
+BATCH_SIZE = 16
+HEAD_EPOCHS = 6
+FINE_TUNE_EPOCHS = 20
+SEED = 42
 
 
-def load_data():
+def image_path(image_id):
+    return os.path.join(TRAIN_DIR, image_id + ".png")
+
+
+def file_hash(image_id):
+    with open(image_path(image_id), "rb") as f:
+        return hashlib.md5(f.read()).hexdigest()
+
+
+def load_labels():
+    """Read the labels, dropping duplicate images so none leaks across splits."""
     df = pd.read_csv(CSV_PATH)
-    return df
+    with ThreadPoolExecutor(8) as pool:
+        df["hash"] = list(pool.map(file_hash, df["id_code"]))
+    grades_per_image = df.groupby("hash")["diagnosis"].transform("nunique")
+    conflicting = int((grades_per_image > 1).sum())
+    clean = df[grades_per_image == 1].drop_duplicates("hash").reset_index(drop=True)
+    print(f"{len(df)} labelled images, {len(clean)} kept "
+          f"({conflicting} had conflicting grades, "
+          f"{len(df) - conflicting - len(clean)} were extra copies)")
+    return clean
 
 
-def augment_image(img):
-    img = tf.image.random_flip_left_right(img)
-    img = tf.image.random_flip_up_down(img)
-    img = tf.image.random_brightness(img, max_delta=0.2)
-    img = tf.image.random_contrast(img, lower=0.8, upper=1.2)
-    img = tf.clip_by_value(img, 0.0, 1.0)
-    return img
+def load_images(ids):
+    """Decode and crop every image once, then reuse the cache."""
+    if os.path.exists(CACHE_PATH):
+        cache = np.load(CACHE_PATH)
+        if list(cache["ids"]) == list(ids):
+            return cache["images"]
+    print("Preparing images (first run only)...")
+    with ThreadPoolExecutor(6) as pool:
+        images = np.stack(list(pool.map(lambda i: load_image(image_path(i)), ids)))
+    np.savez(CACHE_PATH, ids=np.array(ids), images=images)
+    return images
 
 
-def preprocess_image(image_id, augment=False):
-    path = os.path.join(TRAIN_DIR, image_id + ".png")
-    img  = Image.open(path).convert("RGB")
-    img  = img.resize((IMG_SIZE, IMG_SIZE))
-    img  = np.array(img, dtype=np.float32) / 255.0
-    if augment:
-        img = augment_image(img).numpy()
-    return img
+def augment(image, label, weight):
+    image = tf.cast(image, tf.float32)
+    image = tf.image.random_flip_left_right(image)
+    image = tf.image.random_flip_up_down(image)
+    image = tf.image.rot90(image, tf.random.uniform([], 0, 4, dtype=tf.int32))
+    image = tf.image.random_brightness(image, max_delta=25.0)
+    image = tf.image.random_contrast(image, 0.8, 1.2)
+    return tf.clip_by_value(image, 0.0, 255.0), label, weight
 
 
-def build_dataset(df):
-    images, labels = [], []
-    for _, row in tqdm(df.iterrows(), total=len(df), desc="Loading images"):
-        try:
-            img = preprocess_image(row["id_code"])
-            images.append(img)
-            labels.append(row["diagnosis"])
-        except Exception as e:
-            print(f"Skipping {row['id_code']}: {e}")
-    return np.array(images, dtype=np.float32), np.array(labels, dtype=np.int32)
+def scale(image, label, weight):
+    return keras.applications.densenet.preprocess_input(tf.cast(image, tf.float32)), label, weight
+
+
+def make_dataset(images, labels, weights=None, training=False):
+    if weights is None:
+        weights = np.ones(len(labels), dtype=np.float32)
+    ds = tf.data.Dataset.from_tensor_slices((images, labels, weights))
+    if training:
+        ds = ds.shuffle(len(labels), seed=SEED).map(augment, num_parallel_calls=tf.data.AUTOTUNE)
+    return ds.map(scale, num_parallel_calls=tf.data.AUTOTUNE).batch(BATCH_SIZE).prefetch(2)
 
 
 def build_model():
-    base_model = DenseNet121(
-        include_top=False,
-        weights="imagenet",
-        input_shape=(IMG_SIZE, IMG_SIZE, 3)
-    )
-
-    # Phase 1: freeze all base layers
-    base_model.trainable = False
-
+    base = keras.applications.DenseNet121(
+        include_top=False, weights="imagenet", input_shape=(IMG_SIZE, IMG_SIZE, 3))
+    base.trainable = False
     inputs = keras.Input(shape=(IMG_SIZE, IMG_SIZE, 3))
-    x = base_model(inputs, training=False)
+    # training=False keeps batch-norm statistics fixed, also while fine-tuning
+    x = base(inputs, training=False)
     x = layers.GlobalAveragePooling2D()(x)
-    x = layers.BatchNormalization()(x)
-    x = layers.Dense(512, activation="relu")(x)
-    x = layers.Dropout(0.5)(x)
+    x = layers.Dropout(0.4)(x)
     x = layers.Dense(256, activation="relu")(x)
     x = layers.Dropout(0.3)(x)
     outputs = layers.Dense(NUM_CLASSES, activation="softmax")(x)
+    return keras.Model(inputs, outputs), base
 
-    model = Model(inputs, outputs)
-    return model, base_model
+
+class KeepBestKappa(keras.callbacks.Callback):
+    """Keep the weights with the best validation kappa across both phases."""
+
+    def __init__(self, val_ds, y_val, save=True, patience=6):
+        super().__init__()
+        self.val_ds, self.y_val, self.save, self.patience = val_ds, y_val, save, patience
+        self.best, self.best_weights, self.waited = -1.0, None, 0
+
+    def on_train_begin(self, logs=None):
+        self.waited = 0
+
+    def on_epoch_end(self, epoch, logs=None):
+        pred = self.model.predict(self.val_ds, verbose=0).argmax(axis=1)
+        kappa = cohen_kappa_score(self.y_val, pred, weights="quadratic")
+        acc = accuracy_score(self.y_val, pred)
+        improved = kappa > self.best
+        if improved:
+            self.best, self.best_weights, self.waited = kappa, self.model.get_weights(), 0
+            if self.save:
+                self.model.save(MODEL_PATH, include_optimizer=False)
+        else:
+            self.waited += 1
+            if self.waited >= self.patience:
+                self.model.stop_training = True
+        print(f"epoch {epoch + 1}: loss {logs['loss']:.4f}  val accuracy {acc:.4f}  "
+              f"val kappa {kappa:.4f}{'  * best' if improved else ''}", flush=True)
+
+
+def fit(model, train_ds, epochs, lr, callbacks):
+    model.compile(optimizer=keras.optimizers.Adam(lr),
+                  loss="sparse_categorical_crossentropy")
+    model.fit(train_ds, epochs=epochs, callbacks=callbacks, verbose=0)
+
+
+def evaluate(model, images, labels):
+    probs = model.predict(make_dataset(images, labels), verbose=0)
+    pred = probs.argmax(axis=1)
+    report = classification_report(labels, pred, labels=range(NUM_CLASSES),
+                                   output_dict=True, zero_division=0)
+    truth, flagged = labels >= 2, pred >= 2  # grade 2+ needs referral
+    return {
+        "test_images": int(len(labels)),
+        "accuracy": float(accuracy_score(labels, pred)),
+        "quadratic_kappa": float(cohen_kappa_score(labels, pred, weights="quadratic")),
+        "majority_baseline": float(np.bincount(labels).max() / len(labels)),
+        "referable_sensitivity": float((truth & flagged).sum() / max(truth.sum(), 1)),
+        "referable_specificity": float((~truth & ~flagged).sum() / max((~truth).sum(), 1)),
+        "per_grade": [
+            {"grade": g,
+             "precision": report[str(g)]["precision"],
+             "recall": report[str(g)]["recall"],
+             "f1": report[str(g)]["f1-score"],
+             "support": int(report[str(g)]["support"])}
+            for g in range(NUM_CLASSES)
+        ],
+        "confusion_matrix": confusion_matrix(labels, pred, labels=range(NUM_CLASSES)).tolist(),
+    }
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--smoke", action="store_true", help="quick check, saves nothing")
+    args = parser.parse_args()
+    keras.utils.set_random_seed(SEED)
+    started = time.time()
+
+    df = load_labels()
+    if args.smoke:
+        df = df.groupby("diagnosis").sample(16, random_state=SEED).reset_index(drop=True)
+        images = np.stack([load_image(image_path(i)) for i in df["id_code"]])
+    else:
+        images = load_images(df["id_code"].tolist())
+    labels = df["diagnosis"].to_numpy(dtype=np.int32)
+
+    # 70 % train, 15 % validation, 15 % test, same grade mix in each
+    train_idx, rest = train_test_split(np.arange(len(df)), test_size=0.3,
+                                       stratify=labels, random_state=SEED)
+    val_idx, test_idx = train_test_split(rest, test_size=0.5,
+                                         stratify=labels[rest], random_state=SEED)
+    print(f"train {len(train_idx)} | validation {len(val_idx)} | test {len(test_idx)}")
+
+    # Softened inverse-frequency weights so rare grades are not ignored
+    counts = np.bincount(labels[train_idx], minlength=NUM_CLASSES)
+    class_weights = np.sqrt(counts.sum() / (NUM_CLASSES * counts))
+    sample_weights = class_weights[labels[train_idx]].astype(np.float32)
+
+    train_ds = make_dataset(images[train_idx], labels[train_idx], sample_weights, training=True)
+    val_ds = make_dataset(images[val_idx], labels[val_idx])
+
     os.makedirs("model", exist_ok=True)
+    model, base = build_model()
+    best = KeepBestKappa(val_ds, labels[val_idx], save=not args.smoke)
 
-    print("Loading dataset...")
-    df = load_data()
-    print(f"Total samples: {len(df)}")
-    print(df["diagnosis"].value_counts().sort_index())
+    print("Phase 1: training the new top layers", flush=True)
+    fit(model, train_ds, 1 if args.smoke else HEAD_EPOCHS, 1e-3, [best])
 
-    print("\nPreprocessing images...")
-    X, y = build_dataset(df)
-    print(f"Dataset shape: {X.shape}")
+    print("Phase 2: fine-tuning the whole network", flush=True)
+    base.trainable = True
+    reduce_lr = keras.callbacks.ReduceLROnPlateau(monitor="loss", factor=0.5, patience=3)
+    fit(model, train_ds, 1 if args.smoke else FINE_TUNE_EPOCHS, 1e-4, [best, reduce_lr])
 
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
-    print(f"Train: {len(X_train)} | Val: {len(X_val)}")
-
-    y_train_cat = keras.utils.to_categorical(y_train, NUM_CLASSES)
-    y_val_cat   = keras.utils.to_categorical(y_val,   NUM_CLASSES)
-
-    # ── Phase 1: Train top layers only ───────────────────────────
-    print("\nPhase 1: Training top layers (base frozen)...")
-    model, base_model = build_model()
-    model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=1e-3),
-        loss="categorical_crossentropy",
-        metrics=["accuracy"]
-    )
-    model.summary()
-
-    callbacks_p1 = [
-        TrainingProgress(total_epochs=20),
-        ModelCheckpoint(MODEL_SAVE_PATH, save_best_only=True, monitor="val_accuracy", verbose=0),
-        EarlyStopping(patience=5, monitor="val_accuracy", restore_best_weights=True, verbose=1),
-        ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, verbose=1)
-    ]
-
-    model.fit(
-        X_train, y_train_cat,
-        validation_data=(X_val, y_val_cat),
-        epochs=20,
-        batch_size=BATCH_SIZE,
-        callbacks=callbacks_p1
-    )
-
-    # ── Phase 2: Fine-tune top 50 layers of DenseNet ─────────────
-    print("\nPhase 2: Fine-tuning top DenseNet layers...")
-    base_model.trainable = True
-    for layer in base_model.layers[:-50]:
-        layer.trainable = False
-
-    model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=1e-5),
-        loss="categorical_crossentropy",
-        metrics=["accuracy"]
-    )
-
-    callbacks_p2 = [
-        TrainingProgress(total_epochs=30),
-        ModelCheckpoint(MODEL_SAVE_PATH, save_best_only=True, monitor="val_accuracy", verbose=0),
-        EarlyStopping(patience=7, monitor="val_accuracy", restore_best_weights=True, verbose=1),
-        ReduceLROnPlateau(monitor="val_loss", factor=0.3, patience=3, verbose=1)
-    ]
-
-    model.fit(
-        X_train, y_train_cat,
-        validation_data=(X_val, y_val_cat),
-        epochs=30,
-        batch_size=BATCH_SIZE,
-        callbacks=callbacks_p2
-    )
-
-    print(f"\nModel saved to {MODEL_SAVE_PATH}")
-    print("Training complete!")
+    model.set_weights(best.best_weights)
+    metrics = evaluate(model, images[test_idx], labels[test_idx])
+    metrics.update(architecture="DenseNet121", input_size=IMG_SIZE,
+                   train_images=int(len(train_idx)), validation_images=int(len(val_idx)),
+                   validation_kappa=float(best.best), trained_on=date.today().isoformat())
+    print(json.dumps(metrics, indent=2))
+    if not args.smoke:
+        with open(METRICS_PATH, "w") as f:
+            json.dump(metrics, f, indent=2)
+    print(f"Finished in {(time.time() - started) / 60:.1f} minutes")
 
 
 if __name__ == "__main__":

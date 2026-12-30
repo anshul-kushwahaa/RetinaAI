@@ -1,117 +1,134 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RetinaAI - Diabetic Retinopathy Detection</title>
-    <link rel="icon" type="image/svg+xml" href="static/favicon.svg" />
-    <link rel="stylesheet" href="static/style.css" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RetinaAI - Diabetic Retinopathy Screening</title>
+  <link rel="icon" type="image/svg+xml" href="static/favicon.svg" />
+  <link rel="stylesheet" href="static/style.css" />
 </head>
 <body>
 
-    <nav class="navbar">
-        <div class="nav-brand">
-            <span class="eye-icon">👁</span>
-            <span class="brand-name">Retina<span class="accent">AI</span></span>
-        </div>
-        <span class="nav-tagline">AI-Powered Diabetic Retinopathy Detection</span>
+  <header class="navbar">
+    <a class="brand" href="#"><img src="static/favicon.svg" alt="" />Retina<span>AI</span></a>
+    <nav>
+      <a href="#screen">Screening</a>
+      <a href="#performance">Model performance</a>
+      <a href="#about">How it works</a>
     </nav>
+    <span class="status" id="status" role="status">Checking server…</span>
+  </header>
 
-    <header class="hero">
-        <h1>Retinal Disease Detection</h1>
-        <p>Upload a fundus retinal image and receive an instant DR severity grade using deep learning</p>
-    </header>
+  <main>
+    <section class="hero">
+      <h1>Diabetic retinopathy screening</h1>
+      <p>Upload a fundus photograph to get a severity grade from 0 to 4, with a heat map of the areas the model looked at.</p>
+      <ol class="steps">
+        <li>Choose a fundus photo</li>
+        <li>Press Analyze</li>
+        <li>Review and print the report</li>
+      </ol>
+    </section>
 
-    <main class="container">
+    <div class="workspace" id="screen">
+      <section class="card upload-card">
+        <h2>1. Upload image</h2>
 
-        <section class="card upload-card">
-            <h2>Upload Fundus Image</h2>
+        <label class="drop-zone" id="dropZone" tabindex="0">
+          <strong>Drag and drop a retinal image</strong>
+          <span>or click to browse</span>
+          <small>JPG or PNG, up to 15 MB</small>
+          <input type="file" id="fileInput" accept=".jpg,.jpeg,.png" hidden />
+        </label>
 
-            <div class="drop-zone" id="dropZone">
-                <div class="drop-icon">🔬</div>
-                <p class="drop-text">Drag & drop your retinal image here</p>
-                <p class="drop-sub">or</p>
-                <label class="browse-btn" for="fileInput">Browse File</label>
-                <input type="file" id="fileInput" accept="image/*" hidden />
-                <p class="drop-hint">Supports: JPG, PNG, JPEG</p>
-            </div>
-
-            <div class="preview-box" id="previewBox" style="display:none;">
-                <img id="previewImg" src="" alt="Retinal Image Preview" />
-                <button class="remove-btn" id="removeBtn">✕ Remove</button>
-            </div>
-
-            <button class="analyze-btn" id="analyzeBtn" disabled>
-                <span id="btnText">Analyze Image</span>
-                <span id="btnLoader" style="display:none;">Analyzing...</span>
-            </button>
-        </section>
-
-        <section class="card result-card" id="resultCard">
-            <div class="result-placeholder" id="resultPlaceholder">
-                <span class="placeholder-icon">📊</span>
-                <p>Results will appear here after analysis</p>
-            </div>
-
-            <div class="result-content" id="resultContent" style="display:none;">
-                <div class="grade-badge" id="gradeBadge">
-                    <span class="grade-label">DR Grade</span>
-                    <span class="grade-number" id="gradeNumber">0</span>
-                </div>
-
-                <div class="severity-row">
-                    <span class="severity-icon" id="severityIcon">✅</span>
-                    <span class="severity-text" id="severityText">No Diabetic Retinopathy</span>
-                </div>
-
-                <div class="confidence-block">
-                    <div class="confidence-header">
-                        <span>Confidence</span>
-                        <span id="confidenceValue">0%</span>
-                    </div>
-                    <div class="confidence-bar">
-                        <div class="confidence-fill" id="confidenceFill"></div>
-                    </div>
-                </div>
-
-                <div class="result-description" id="resultDescription"></div>
-
-                <!-- CONFIDENCE CHART -->
-                <div class="chart-block">
-                    <h4 class="chart-title">Grade Probability Breakdown</h4>
-                    <div class="chart-bars" id="chartBars"></div>
-                </div>
-
-                <button class="reset-btn" id="resetBtn">Analyze Another Image</button>
-            </div>
-        </section>
-
-    </main>
-
-    <section class="grade-guide">
-        <h3>DR Severity Grade Reference</h3>
-        <div class="grade-cards">
-            <div class="grade-ref g0"><span class="ref-num">0</span><span class="ref-label">No DR</span></div>
-            <div class="grade-ref g1"><span class="ref-num">1</span><span class="ref-label">Mild NPDR</span></div>
-            <div class="grade-ref g2"><span class="ref-num">2</span><span class="ref-label">Moderate NPDR</span></div>
-            <div class="grade-ref g3"><span class="ref-num">3</span><span class="ref-label">Severe NPDR</span></div>
-            <div class="grade-ref g4"><span class="ref-num">4</span><span class="ref-label">Proliferative DR</span></div>
+        <div class="preview" id="preview" hidden>
+          <img id="previewImg" alt="Selected retinal image" />
+          <span id="fileName"></span>
+          <button type="button" class="link-btn" id="removeBtn">Remove</button>
         </div>
+
+        <label class="field">Patient or scan reference (optional)
+          <input type="text" id="reference" maxlength="40" autocomplete="off" placeholder="e.g. SCAN-014, left eye" />
+        </label>
+
+        <button type="button" class="primary-btn" id="analyzeBtn" disabled>Analyze</button>
+        <p class="error" id="errorBox" role="alert" hidden></p>
+      </section>
+
+      <section class="card" aria-live="polite">
+        <h2>2. Result</h2>
+        <div class="placeholder" id="placeholder">Your result will appear here.</div>
+
+        <div id="result" hidden>
+          <div class="report-meta" id="reportMeta"></div>
+          <ul class="warnings" id="warnings" hidden></ul>
+
+          <div class="verdict" id="verdict">
+            <div class="grade-number" id="gradeNumber"></div>
+            <div>
+              <h3 id="gradeLabel"></h3>
+              <p id="referral"></p>
+            </div>
+          </div>
+
+          <p class="description" id="description"></p>
+
+          <div class="images">
+            <figure><img id="processedImg" alt="Cropped retina as seen by the model" /><figcaption>Model input</figcaption></figure>
+            <figure><img id="heatmapImg" alt="Heat map over the retina" /><figcaption>Attention map (red = most influence)</figcaption></figure>
+          </div>
+
+          <h4>Probability by grade</h4>
+          <div id="bars"></div>
+
+          <div class="actions">
+            <button type="button" class="secondary-btn" id="printBtn">Print / save PDF</button>
+            <button type="button" class="secondary-btn" id="resetBtn">New scan</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card history" id="historySection" hidden>
+      <div class="section-head">
+        <h2>Recent scans</h2>
+        <button type="button" class="link-btn" id="clearHistory">Clear history</button>
+      </div>
+      <p class="muted">Stored only in this browser.</p>
+      <div class="history-grid" id="historyGrid"></div>
     </section>
 
-    <!-- SCAN HISTORY -->
-    <section class="history-section" id="historySection" style="display:none;">
-        <h3>Scan History</h3>
-        <div class="history-grid" id="historyGrid"></div>
+    <section class="card" id="performance">
+      <h2>Model performance</h2>
+      <p class="muted" id="perfNote">Loading evaluation results…</p>
+      <div id="perfBody" hidden>
+        <div class="stats" id="stats"></div>
+        <div class="tables">
+          <div>
+            <h4>By grade</h4>
+            <table id="gradeTable"></table>
+          </div>
+          <div>
+            <h4>Confusion matrix (rows: actual, columns: predicted)</h4>
+            <table id="matrixTable"></table>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <footer class="footer">
-        <p>⚕ RetinaAI is for research and educational purposes only. Always consult a certified ophthalmologist.</p>
-    </footer>
+    <section class="card" id="about">
+      <h2>How it works</h2>
+      <ol class="pipeline">
+        <li><b>Prepare</b>The black border is cropped and the image resized to 224 × 224.</li>
+        <li><b>Classify</b>A DenseNet121 network, fine-tuned on APTOS 2019, scores the five grades.</li>
+        <li><b>Explain</b>Grad-CAM highlights the regions that influenced the score.</li>
+      </ol>
+      <div class="grade-guide" id="gradeGuide"></div>
+    </section>
+  </main>
 
-    <script src="static/script.js"></script>
+  <footer>RetinaAI is for research and education only. It is not a medical device and does not replace an ophthalmologist.</footer>
 
+  <script src="static/script.js"></script>
 </body>
 </html>

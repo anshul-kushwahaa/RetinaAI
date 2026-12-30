@@ -1,153 +1,130 @@
-#  RetinaAI — AI-Based Eye Disease Detection
+# RetinaAI — AI-Based Eye Disease Detection
 
-An AI-powered web application for **Diabetic Retinopathy (DR)** detection using deep learning. Upload a fundus retinal image and get an instant severity prediction from **Grade 0 (No DR)** to **Grade 4 (Proliferative DR)**.
+A web application that screens fundus photographs for **diabetic retinopathy (DR)** and grades severity from 0 to 4.
 
+## Features
 
+- DenseNet121 classifier with transfer learning and fine-tuning
+- Grad-CAM attention map showing which regions influenced each result
+- Referral advice, plus warnings for uncertain results and non-fundus images
+- Printable report (save as PDF) and scan history kept in the browser
+- Model performance dashboard based on a held-out test set
+- Uploads are processed in memory and never written to disk
 
-##  Features
+## DR severity grades
 
--  **Deep Learning Model** — EfficientNetB3 with transfer learning
--  **5-Class Classification** — Grade 0 to Grade 4 DR severity
--  **Confidence Chart** — Visual probability breakdown for all grades
--  **Scan History** — Tracks all past analyzed images in session
--  **Modern UI** — Dark medical-themed interface with drag & drop upload
--  **Real-time Prediction** — Instant results via Flask REST API
+| Grade | Severity |
+|-------|----------|
+| 0 | No DR |
+| 1 | Mild NPDR |
+| 2 | Moderate NPDR |
+| 3 | Severe NPDR |
+| 4 | Proliferative DR |
 
+## How it works
 
+```
+fundus photo → crop border, resize 224×224 → DenseNet121 → 5 grade probabilities → Grad-CAM
+```
 
-##  DR Severity Grades
+[retina.py](retina.py) holds the image preprocessing used by both training and the server.
 
-| Grade | Severity | Description |
-|-------|----------|-------------|
-| 0 | No DR | No signs of diabetic retinopathy |
-| 1 | Mild NPDR | Microaneurysms present |
-| 2 | Moderate NPDR | Blocked blood vessels detected |
-| 3 | Severe NPDR | Many blocked vessels, urgent referral needed |
-| 4 | Proliferative DR | Abnormal new vessels, immediate intervention required |
+## Results
 
+Measured on 526 held-out test images (split 2,452 train / 526 validation / 526 test):
 
+| Metric | Value |
+|--------|-------|
+| Accuracy | 79.3% (always guessing grade 0: 51.3%) |
+| Quadratic weighted kappa | 0.901 |
+| Sensitivity, referable DR (grade 2+) | 91.2% |
+| Specificity, referable DR | 93.5% |
 
-##  Tech Stack
+| Grade | Precision | Recall | Test images |
+|-------|-----------|--------|-------------|
+| 0 | 97% | 98% | 270 |
+| 1 | 52% | 47% | 51 |
+| 2 | 69% | 69% | 138 |
+| 3 | 33% | 52% | 27 |
+| 4 | 71% | 50% | 40 |
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | HTML5, CSS3, Vanilla JavaScript |
-| Backend | Python, Flask, Flask-CORS |
-| ML Model | TensorFlow, tf-Keras, EfficientNetB3 |
-| Dataset | APTOS 2019 Blindness Detection (Kaggle) |
+The model separates healthy from diseased retinas well, but is much weaker at telling grades 1, 3 and 4 apart.
 
+## Project structure
 
+```
+app.py               Flask server: web page and API
+train.py             Training and evaluation
+retina.py            Shared image preprocessing
+index.html, static/  Web interface
+tests/               Automated tests
+dataset/             APTOS 2019 data (not in the repository)
+model/               Trained model (not in the repository) and metrics.json
+```
 
-##  Project Structure
+## Setup
 
-
-RetinaAI/
-├── index.html          # Main web UI
-├── app.py              # Flask API server
-├── train.py            # Model training script
-├── create_csv.py       # Dataset label generator
-├── requirements.txt    # Python dependencies
-├── static/
-│   ├── style.css       # UI styling
-│   ├── script.js       # Frontend logic
-│   └── favicon.svg     # App icon
-├── dataset/            # APTOS 2019 images (not in repo)
-│   ├── train/
-│   └── train.csv
-├── model/              # Trained model (not in repo)
-│   └── retina_model.h5
-└── uploads/            # Temp image storage
-
-
-
-
-##  Setup & Installation
-
-### 1. Clone the repository
 ```bash
 git clone https://github.com/anshul-kushwahaa/RetinaAI.git
 cd RetinaAI
-```
-
-### 2. Create virtual environment
-```bash
 python -m venv .venv
-.venv\Scripts\activate   # Windows
-```
-
-### 3. Install dependencies
-```bash
+.venv\Scripts\activate          # Windows
 pip install -r requirements.txt
 ```
 
-### 4. Add dataset
-Download **APTOS 2019 Blindness Detection** from [Kaggle](https://www.kaggle.com/competitions/aptos2019-blindness-detection) and place images in `dataset/train/` with `train.csv`.
+## Train
 
-### 5. Train the model
+Download [APTOS 2019 Blindness Detection](https://www.kaggle.com/competitions/aptos2019-blindness-detection) and put `train.csv` and the images in `dataset/` and `dataset/train/`.
+
 ```bash
 python train.py
 ```
 
-### 6. Run the application
+Training removes duplicate images (and drops copies with conflicting grades), splits the data 70/15/15 by grade, and writes `model/retina_model.h5` and `model/metrics.json`.
+
+## Run
+
 ```bash
-# Terminal 1 — Flask API
 python app.py
-
-# Terminal 2 — Frontend
-python -m http.server 8080
 ```
 
-Open `http://localhost:8080` in your browser.
+Open http://127.0.0.1:5000.
 
+## Test
 
-
-##  API Reference
-
-### `POST /predict`
-Upload a retinal image and get DR grade prediction.
-
-**Request:**
-```
-Content-Type: multipart/form-data
-Body: file=<image>
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
-**Response:**
-```json
-{
-  "grade": 2,
-  "confidence": 0.78,
-  "all_probabilities": [0.05, 0.08, 0.78, 0.06, 0.03]
-}
-```
+## API
 
+| Route | Description |
+|-------|-------------|
+| `GET /health` | Server and model status |
+| `GET /metrics` | Test-set evaluation results |
+| `POST /predict` | Multipart field `file` (JPG or PNG, up to 15 MB) |
 
+`/predict` returns `grade`, `confidence`, `all_probabilities`, `referable_probability` (grade 2+), `processed_image`, `heatmap` and `warnings`.
 
-##  Model Performance
+## Deployment
 
-| Metric | Value |
-|--------|-------|
-| Architecture | EfficientNetB3 |
-| Input Size | 300×300 px |
-| Classes | 5 (Grade 0–4) |
-| Training Epochs | 30 (early stopping) |
-| Dataset | APTOS 2019 (3,662 images) |
+The model file is not tracked by git, so a host such as Render will not receive it from this repository. To deploy, add it with Git LFS or download it during the build.
 
+## Limitations
 
+- Trained on one public dataset; performance on other cameras and populations is unknown.
+- The attention map is a rough guide, not a lesion detector.
+- The non-fundus check is a simple colour test and can be fooled.
 
-##  Disclaimer
+## Disclaimer
 
-RetinaAI is intended for **research and educational purposes only**. It is not a substitute for professional medical diagnosis. Always consult a certified ophthalmologist for clinical decisions.
+For research and education only. This is not a medical device and does not replace a qualified ophthalmologist.
 
+## Author
 
+**Anshul Kushwaha** — [@anshul-kushwahaa](https://github.com/anshul-kushwahaa)
 
-##  Author
+## License
 
-**Anshul Kushwaha**
-- GitHub: [@anshul-kushwahaa](https://github.com/anshul-kushwahaa)
-
----
-
-##  License
-
-This project is licensed under the MIT License.
+MIT

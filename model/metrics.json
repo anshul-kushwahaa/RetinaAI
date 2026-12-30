@@ -1,0 +1,88 @@
+{
+  "test_images": 526,
+  "accuracy": 0.7927756653992395,
+  "quadratic_kappa": 0.9007872820576923,
+  "majority_baseline": 0.5133079847908745,
+  "referable_sensitivity": 0.9121951219512195,
+  "referable_specificity": 0.9345794392523364,
+  "per_grade": [
+    {
+      "grade": 0,
+      "precision": 0.9705882352941176,
+      "recall": 0.9777777777777777,
+      "f1": 0.974169741697417,
+      "support": 270
+    },
+    {
+      "grade": 1,
+      "precision": 0.5217391304347826,
+      "recall": 0.47058823529411764,
+      "f1": 0.4948453608247423,
+      "support": 51
+    },
+    {
+      "grade": 2,
+      "precision": 0.6934306569343066,
+      "recall": 0.6884057971014492,
+      "f1": 0.6909090909090909,
+      "support": 138
+    },
+    {
+      "grade": 3,
+      "precision": 0.32558139534883723,
+      "recall": 0.5185185185185185,
+      "f1": 0.4,
+      "support": 27
+    },
+    {
+      "grade": 4,
+      "precision": 0.7142857142857143,
+      "recall": 0.5,
+      "f1": 0.5882352941176471,
+      "support": 40
+    }
+  ],
+  "confusion_matrix": [
+    [
+      264,
+      5,
+      1,
+      0,
+      0
+    ],
+    [
+      7,
+      24,
+      20,
+      0,
+      0
+    ],
+    [
+      1,
+      16,
+      95,
+      21,
+      5
+    ],
+    [
+      0,
+      1,
+      9,
+      14,
+      3
+    ],
+    [
+      0,
+      0,
+      12,
+      8,
+      20
+    ]
+  ],
+  "architecture": "DenseNet121",
+  "input_size": 224,
+  "train_images": 2452,
+  "validation_images": 526,
+  "validation_kappa": 0.9160109118796005,
+  "trained_on": "2026-12-30"
+}
