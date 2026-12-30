@@ -7,7 +7,9 @@ A web application that screens fundus photographs for **diabetic retinopathy (DR
 - DenseNet121 classifier with transfer learning and fine-tuning
 - Grad-CAM attention map showing which regions influenced each result
 - Referral advice, plus warnings for uncertain results and non-fundus images
-- Printable report (save as PDF) and scan history kept in the browser
+- Printable report (save as PDF)
+- Searchable scan history with CSV export, kept in the browser
+- Light and dark themes
 - Model performance dashboard based on a held-out test set
 - Uploads are processed in memory and never written to disk
 
@@ -105,7 +107,7 @@ pytest
 | `GET /metrics` | Test-set evaluation results |
 | `POST /predict` | Multipart field `file` (JPG or PNG, up to 15 MB) |
 
-`/predict` returns `grade`, `confidence`, `all_probabilities`, `referable_probability` (grade 2+), `processed_image`, `heatmap` and `warnings`.
+`/predict` returns `grade`, `confidence`, `all_probabilities`, `referable_probability` (grade 2+), `processed_image`, `heatmap`, `warnings` and `is_fundus`.
 
 ## Deployment
 

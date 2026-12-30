@@ -8,126 +8,174 @@
   <link rel="stylesheet" href="static/style.css" />
 </head>
 <body>
-
-  <header class="navbar">
-    <a class="brand" href="#"><img src="static/favicon.svg" alt="" />Retina<span>AI</span></a>
+  <aside class="sidebar">
+    <a class="brand" href="#screen"><img src="static/favicon.svg" alt="" />Retina<b>AI</b></a>
     <nav>
-      <a href="#screen">Screening</a>
+      <a href="#screen">New screening</a>
+      <a href="#history">Scan history <span class="count" id="historyCount">0</span></a>
       <a href="#performance">Model performance</a>
-      <a href="#about">How it works</a>
+      <a href="#about">About</a>
     </nav>
-    <span class="status" id="status" role="status">Checking server…</span>
-  </header>
+    <div class="sidebar-foot">
+      <span class="status" id="status" role="status">Checking server…</span>
+      <button type="button" class="ghost-btn" id="themeBtn">Switch theme</button>
+    </div>
+  </aside>
 
   <main>
-    <section class="hero">
-      <h1>Diabetic retinopathy screening</h1>
-      <p>Upload a fundus photograph to get a severity grade from 0 to 4, with a heat map of the areas the model looked at.</p>
-      <ol class="steps">
-        <li>Choose a fundus photo</li>
-        <li>Press Analyze</li>
-        <li>Review and print the report</li>
-      </ol>
-    </section>
+    <section class="view" data-view="screen">
+      <header class="page-head">
+        <h1>Diabetic retinopathy screening</h1>
+        <p>Upload a fundus photograph to get a severity grade, referral advice and an attention map.</p>
+      </header>
 
-    <div class="workspace" id="screen">
-      <section class="card upload-card">
-        <h2>1. Upload image</h2>
+      <div class="workspace">
+        <div class="card upload-card">
+          <h2>Scan details</h2>
+          <label class="field">Patient or scan reference
+            <input type="text" id="reference" maxlength="40" autocomplete="off" placeholder="Optional, e.g. SCAN-014" />
+          </label>
+          <label class="field">Eye
+            <select id="eye">
+              <option value="">Not specified</option>
+              <option>Left eye</option>
+              <option>Right eye</option>
+            </select>
+          </label>
 
-        <label class="drop-zone" id="dropZone" tabindex="0">
-          <strong>Drag and drop a retinal image</strong>
-          <span>or click to browse</span>
-          <small>JPG or PNG, up to 15 MB</small>
-          <input type="file" id="fileInput" accept=".jpg,.jpeg,.png" hidden />
-        </label>
+          <label class="drop-zone" id="dropZone" tabindex="0">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 17v3h16v-3" /></svg>
+            <strong>Drag and drop a retinal image</strong>
+            <span>or click to browse · JPG or PNG, up to 15 MB</span>
+            <input type="file" id="fileInput" accept=".jpg,.jpeg,.png" hidden />
+          </label>
+          <div class="preview" id="preview" hidden>
+            <img id="previewImg" alt="Selected retinal image" />
+            <span id="fileName"></span>
+            <button type="button" class="link-btn" id="removeBtn">Remove image</button>
+          </div>
 
-        <div class="preview" id="preview" hidden>
-          <img id="previewImg" alt="Selected retinal image" />
-          <span id="fileName"></span>
-          <button type="button" class="link-btn" id="removeBtn">Remove</button>
+          <button type="button" class="primary-btn" id="analyzeBtn" disabled>Analyze image</button>
+          <p class="error" id="errorBox" role="alert" hidden></p>
         </div>
 
-        <label class="field">Patient or scan reference (optional)
-          <input type="text" id="reference" maxlength="40" autocomplete="off" placeholder="e.g. SCAN-014, left eye" />
-        </label>
+        <div class="card result-card" aria-live="polite">
+          <div class="placeholder" id="placeholder">
+            <img src="static/favicon.svg" alt="" />
+            <strong>No result yet</strong>
+            <span>Choose an image and press Analyze.</span>
+          </div>
+          <div class="placeholder" id="loading" hidden>
+            <i class="spinner"></i>
+            <strong>Analyzing image…</strong>
+            <span>This takes a few seconds.</span>
+          </div>
 
-        <button type="button" class="primary-btn" id="analyzeBtn" disabled>Analyze</button>
-        <p class="error" id="errorBox" role="alert" hidden></p>
-      </section>
+          <div id="result" hidden>
+            <div class="report-head">
+              <h2>Screening report</h2>
+              <span id="reportMeta"></span>
+            </div>
+            <ul class="warnings" id="warnings" hidden></ul>
 
-      <section class="card" aria-live="polite">
-        <h2>2. Result</h2>
-        <div class="placeholder" id="placeholder">Your result will appear here.</div>
+            <div class="verdict" id="verdict">
+              <div class="grade-number" id="gradeNumber"></div>
+              <div>
+                <h3 id="gradeLabel"></h3>
+                <p id="referral"></p>
+              </div>
+              <div class="confidence"><strong id="confidence"></strong><span>confidence</span></div>
+            </div>
+            <div class="scale" id="scale" aria-hidden="true"></div>
+            <p class="description" id="description"></p>
 
-        <div id="result" hidden>
-          <div class="report-meta" id="reportMeta"></div>
-          <ul class="warnings" id="warnings" hidden></ul>
+            <div class="images">
+              <figure>
+                <img id="originalImg" alt="Cropped retina as seen by the model" />
+                <figcaption>Model input</figcaption>
+              </figure>
+              <figure>
+                <div class="stack">
+                  <img id="baseImg" alt="" />
+                  <img id="heatmapImg" alt="Attention map over the retina" />
+                </div>
+                <figcaption>Attention map (red = most influence)</figcaption>
+                <label class="slider">Overlay <input type="range" id="opacity" min="0" max="100" value="100" /></label>
+              </figure>
+            </div>
 
-          <div class="verdict" id="verdict">
-            <div class="grade-number" id="gradeNumber"></div>
-            <div>
-              <h3 id="gradeLabel"></h3>
-              <p id="referral"></p>
+            <h4>Probability by grade</h4>
+            <div id="bars"></div>
+            <p class="signoff">Screening aid only. Reviewed by: ______________________</p>
+
+            <div class="actions">
+              <button type="button" class="ghost-btn" id="printBtn">Print / save PDF</button>
+              <button type="button" class="ghost-btn" id="resetBtn">New scan</button>
             </div>
           </div>
-
-          <p class="description" id="description"></p>
-
-          <div class="images">
-            <figure><img id="processedImg" alt="Cropped retina as seen by the model" /><figcaption>Model input</figcaption></figure>
-            <figure><img id="heatmapImg" alt="Heat map over the retina" /><figcaption>Attention map (red = most influence)</figcaption></figure>
-          </div>
-
-          <h4>Probability by grade</h4>
-          <div id="bars"></div>
-
-          <div class="actions">
-            <button type="button" class="secondary-btn" id="printBtn">Print / save PDF</button>
-            <button type="button" class="secondary-btn" id="resetBtn">New scan</button>
-          </div>
         </div>
-      </section>
-    </div>
-
-    <section class="card history" id="historySection" hidden>
-      <div class="section-head">
-        <h2>Recent scans</h2>
-        <button type="button" class="link-btn" id="clearHistory">Clear history</button>
       </div>
-      <p class="muted">Stored only in this browser.</p>
-      <div class="history-grid" id="historyGrid"></div>
     </section>
 
-    <section class="card" id="performance">
-      <h2>Model performance</h2>
-      <p class="muted" id="perfNote">Loading evaluation results…</p>
+    <section class="view" data-view="history" hidden>
+      <header class="page-head">
+        <h1>Scan history</h1>
+        <p>The last 30 scans, stored only in this browser.</p>
+      </header>
+      <div class="stats" id="historyStats"></div>
+      <div class="card">
+        <div class="toolbar">
+          <input type="search" id="search" placeholder="Search by reference" aria-label="Search by reference" />
+          <button type="button" class="ghost-btn" id="exportBtn">Export CSV</button>
+          <button type="button" class="link-btn" id="clearHistory">Clear history</button>
+        </div>
+        <p class="muted" id="historyEmpty">No scans to show.</p>
+        <div class="scroll"><table id="historyTable"></table></div>
+      </div>
+    </section>
+
+    <section class="view" data-view="performance" hidden>
+      <header class="page-head">
+        <h1>Model performance</h1>
+        <p id="perfNote">Loading evaluation results…</p>
+      </header>
       <div id="perfBody" hidden>
         <div class="stats" id="stats"></div>
-        <div class="tables">
-          <div>
-            <h4>By grade</h4>
-            <table id="gradeTable"></table>
-          </div>
-          <div>
-            <h4>Confusion matrix (rows: actual, columns: predicted)</h4>
-            <table id="matrixTable"></table>
-          </div>
+        <div class="columns">
+          <div class="card"><h2>Recall by grade</h2><p class="muted">Share of each grade the model identifies correctly.</p><div id="recallBars"></div></div>
+          <div class="card"><h2>Confusion matrix</h2><p class="muted">Rows: actual grade. Columns: predicted grade.</p><div class="scroll"><table id="matrixTable"></table></div></div>
         </div>
+        <div class="card"><h2>Details by grade</h2><div class="scroll"><table id="gradeTable"></table></div></div>
       </div>
     </section>
 
-    <section class="card" id="about">
-      <h2>How it works</h2>
-      <ol class="pipeline">
-        <li><b>Prepare</b>The black border is cropped and the image resized to 224 × 224.</li>
-        <li><b>Classify</b>A DenseNet121 network, fine-tuned on APTOS 2019, scores the five grades.</li>
-        <li><b>Explain</b>Grad-CAM highlights the regions that influenced the score.</li>
-      </ol>
-      <div class="grade-guide" id="gradeGuide"></div>
+    <section class="view" data-view="about" hidden>
+      <header class="page-head">
+        <h1>About RetinaAI</h1>
+        <p>A deep learning screening aid for diabetic retinopathy.</p>
+      </header>
+      <div class="card">
+        <h2>How it works</h2>
+        <ol class="pipeline">
+          <li><b>1. Prepare</b>The black border is cropped and the image resized to 224 × 224.</li>
+          <li><b>2. Classify</b>A DenseNet121 network, fine-tuned on APTOS 2019, scores five grades.</li>
+          <li><b>3. Explain</b>Grad-CAM highlights the regions that influenced the score.</li>
+          <li><b>4. Advise</b>The grade and probabilities are turned into referral advice.</li>
+        </ol>
+      </div>
+      <div class="card"><h2>Severity grades</h2><div class="grade-guide" id="gradeGuide"></div></div>
+      <div class="card">
+        <h2>Limitations</h2>
+        <ul class="plain">
+          <li>Trained on one public dataset; other cameras and populations are untested.</li>
+          <li>Grades 1, 3 and 4 are recognised much less reliably than healthy retinas.</li>
+          <li>The attention map is a rough guide, not a lesion detector.</li>
+        </ul>
+      </div>
     </section>
-  </main>
 
-  <footer>RetinaAI is for research and education only. It is not a medical device and does not replace an ophthalmologist.</footer>
+    <footer>RetinaAI is for research and education only. It is not a medical device and does not replace an ophthalmologist.</footer>
+  </main>
 
   <script src="static/script.js"></script>
 </body>

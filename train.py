@@ -21,7 +21,7 @@ from sklearn.model_selection import train_test_split
 from tf_keras import layers
 
 from retina import (IMG_SIZE, METRICS_PATH, MODEL_PATH, NUM_CLASSES,
-                    load_image, to_model_input)
+                    load_image)
 
 TRAIN_DIR = "dataset/train"
 CSV_PATH = "dataset/train.csv"

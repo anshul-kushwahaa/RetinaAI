@@ -119,7 +119,8 @@ def predict():
         cam = grad_cam(batch, grade)
 
     warnings = []
-    if not looks_like_fundus(image):
+    is_fundus = looks_like_fundus(image)
+    if not is_fundus:
         warnings.append("This does not look like a fundus photograph, "
                         "so the result is unlikely to mean anything.")
     if float(probs[grade]) < 0.5:
@@ -133,6 +134,7 @@ def predict():
         "processed_image": data_url(image),
         "heatmap": data_url(overlay(image, cam)),
         "warnings": warnings,
+        "is_fundus": is_fundus,
     })
 
 

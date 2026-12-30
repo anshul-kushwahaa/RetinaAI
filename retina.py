@@ -44,4 +44,4 @@ def looks_like_fundus(image):
         image[:corner, :corner], image[:corner, -corner:],
         image[-corner:, :corner], image[-corner:, -corner:],
     ])
-    return r > g and r > b * 1.2 and float(corners.mean()) < 60
+    return r > g and r > b and float(corners.mean()) < 60
